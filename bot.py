@@ -2475,6 +2475,268 @@ async def application_decision(update: Update, context: ContextTypes.DEFAULT_TYP
 
 
 # --------------------------------------------------------------------------- #
+# Volunteer section (NEW): self-signup, admin approval and stats
+#   /volunteer   - a person signs up (name + phone). A row is added to the "Volunteers" tab with
+#                  Status "Pending" and the next free code (V6, V7 ...). Scans of a Pending code are ignored.
+#   Approve/Reject buttons go to the admin. Approve => Status "Active" and the person gets their link.
+#   /volunteers  - admin: scans, tutors, client requests and matches per volunteer code.
+#   /mystats     - a volunteer who signed up through the bot sees their own numbers.
+# Volunteers you add by hand in the sheet keep working exactly as before. No existing column is changed;
+# the volunteer's Telegram ID is stored inside the existing "Notes" column as  tg:<id>.
+# --------------------------------------------------------------------------- #
+from telegram.ext import ApplicationHandlerStop
+
+
+def _vol_tid(d: dict) -> str:
+    m = re.search(r"tg:(\d+)", d.get("Notes") or "")
+    return m.group(1) if m else ""
+
+
+@sheets_guard("Volunteer signup")
+def volunteer_signup(tid, username, name, phone) -> dict:
+    with _SHEET_WRITE_LOCK:
+        rows = read_rows("Volunteers")
+        top = 0
+        for _, d in rows:
+            same_phone = normalize_phone(d.get("Phone") or "") == phone
+            if _vol_tid(d) == str(tid) or same_phone:
+                return {"status": "exists", "code": (d.get("Code") or "").strip(),
+                        "state": (d.get("Status") or "Active").strip() or "Active"}
+            m = re.fullmatch(r"[Vv](\d+)", (d.get("Code") or "").strip())
+            if m:
+                top = max(top, int(m.group(1)))
+        code = f"V{top + 1}"
+        append_dict("Volunteers", {
+            "Code": code, "Name": name, "Phone": phone, "Status": "Pending",
+            "Notes": f"tg:{tid} {username} signed up via bot {now_str()}".replace("  ", " ")})
+    return {"status": "new", "code": code}
+
+
+@sheets_guard("Volunteer decision")
+def volunteer_decide(code: str, approve: bool):
+    """Returns (row_dict, previous_status) or None. Only a Pending volunteer can be decided."""
+    with _SHEET_WRITE_LOCK:
+        for row_no, d in read_rows("Volunteers"):
+            if (d.get("Code") or "").strip().lower() == code.strip().lower():
+                prev = (d.get("Status") or "").strip().lower()
+                if prev == "pending":
+                    set_cells("Volunteers", row_no, {"Status": "Active" if approve else "Inactive"})
+                return d, prev
+    return None
+
+
+@sheets_guard("Volunteer stats")
+def volunteer_stats() -> list:
+    counts = {}
+
+    def bump(code, key):
+        c = (code or "").strip().lower()
+        if c:
+            counts.setdefault(c, {})
+            counts[c][key] = counts[c].get(key, 0) + 1
+
+    for _, d in read_rows("Referrals"):
+        bump(d.get("Code"), "scans")
+    for tab, key in (("Tutors", "tutors"), ("Client_Requests", "clients"), ("Matches", "matches")):
+        try:
+            for _, d in read_rows(tab):
+                bump(d.get("Referred By"), key)
+        except Exception:
+            logger.exception("Volunteer stats: could not read %s (skipped)", tab)
+    out = []
+    for _, d in read_rows("Volunteers"):
+        code = (d.get("Code") or "").strip()
+        c = counts.get(code.lower(), {})
+        out.append({"code": code, "name": (d.get("Name") or "").strip(),
+                    "status": (d.get("Status") or "Active").strip() or "Active", "tid": _vol_tid(d),
+                    "scans": c.get("scans", 0), "tutors": c.get("tutors", 0),
+                    "clients": c.get("clients", 0), "matches": c.get("matches", 0)})
+    return out
+
+
+def _vol_line(v: dict) -> str:
+    return (f"<b>{esc(v['code'])}</b> · {esc(v['name'])} · {esc(v['status'])}\n"
+            f"   scans {v['scans']} · tutors {v['tutors']} · requests {v['clients']} · matches {v['matches']}")
+
+
+def _vol_link(context, code: str) -> str:
+    return f"https://t.me/{context.bot.username}?start=ref_{code}"
+
+
+def _vol_phone_keyboard():
+    return ReplyKeyboardMarkup(
+        [[KeyboardButton("📱 Share my phone / ስልኬን አጋራ", request_contact=True)]],
+        resize_keyboard=True, one_time_keyboard=True, input_field_placeholder="0912345678")
+
+
+async def cmd_volunteer(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    context.user_data["vol_step"] = "name"
+    await update.effective_message.reply_text(
+        "🙌 Thank you for volunteering with Horizon Tutors Hub!\nPlease type your full name.\n\n"
+        "ከ Horizon Tutors Hub ጋር በበጎ ፈቃደኝነት ስለሚሰሩ እናመሰግናለን!\nሙሉ ስምዎን ይጻፉ።")
+
+
+async def volunteer_reset(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/start always leaves the volunteer sign-up (never blocks the normal flow)."""
+    context.user_data.pop("vol_step", None)
+    context.user_data.pop("vol_name", None)
+
+
+async def volunteer_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    step = context.user_data.get("vol_step")
+    if not step:
+        return  # not signing up: normal handlers continue as before
+    msg = update.message
+    if step == "name":
+        name = clean(msg.text or "", 80)
+        if len(name) < 3:
+            await msg.reply_text("Please type your full name.\nሙሉ ስምዎን ይጻፉ።")
+            raise ApplicationHandlerStop
+        context.user_data["vol_name"] = name
+        context.user_data["vol_step"] = "phone"
+        await msg.reply_text("Now your phone number: tap the button or type it.\n"
+                             "አሁን ስልክ ቁጥርዎን ይላኩ፡ ቁልፉን ይጫኑ ወይም ይጻፉ።",
+                             reply_markup=_vol_phone_keyboard())
+        raise ApplicationHandlerStop
+    if step == "phone":
+        if msg.contact:
+            if msg.contact.user_id and msg.contact.user_id != update.effective_user.id:
+                await msg.reply_text("Please share your own number.\nእባክዎ የራስዎን ቁጥር ይላኩ።",
+                                     reply_markup=_vol_phone_keyboard())
+                raise ApplicationHandlerStop
+            raw = msg.contact.phone_number or ""
+        else:
+            raw = msg.text or ""
+        phone = normalize_phone(clean(raw, 30))
+        if phone is None:
+            await msg.reply_text("That number doesn't look right. Example: 0912345678\n"
+                                 "ቁጥሩ ትክክል አይመስልም። ምሳሌ፡ 0912345678",
+                                 reply_markup=_vol_phone_keyboard())
+            raise ApplicationHandlerStop
+        name = context.user_data.get("vol_name", "")
+        context.user_data.pop("vol_step", None)
+        context.user_data.pop("vol_name", None)
+        user = update.effective_user
+        try:
+            res = await asyncio.to_thread(volunteer_signup, user.id, user_tag(user), name, phone)
+        except Exception:
+            logger.exception("Volunteer signup failed")
+            await msg.reply_text("Sorry, something went wrong. Please try /volunteer again later.\n"
+                                 "ይቅርታ፣ ችግር ተፈጥሯል። እባክዎ ቆይተው /volunteer ን እንደገና ይሞክሩ።",
+                                 reply_markup=ReplyKeyboardRemove())
+            raise ApplicationHandlerStop
+        if res["status"] == "exists":
+            state = res["state"].lower()
+            if state == "active":
+                text = (f"You are already a volunteer. Your code: {res['code']}\n"
+                        f"Your link: {_vol_link(context, res['code'])}\n\n"
+                        f"አስቀድመው በጎ ፈቃደኛ ነዎት። ኮድዎ፦ {res['code']}")
+            elif state == "pending":
+                text = ("Your request is already waiting for the admin's approval.\n"
+                        "ጥያቄዎ የአስተዳዳሪውን ውሳኔ በመጠበቅ ላይ ነው።")
+            else:
+                text = ("A volunteer record with this phone or account already exists. "
+                        "Please contact the admin.\nይህ ስልክ ወይም አካውንት አስቀድሞ ተመዝግቧል። አስተዳዳሪውን ያነጋግሩ።")
+            await msg.reply_text(text, reply_markup=ReplyKeyboardRemove())
+            raise ApplicationHandlerStop
+        await msg.reply_text(
+            "✅ Request received. The admin will review it and send you your volunteer code and link.\n\n"
+            "✅ ጥያቄዎ ደርሷል። አስተዳዳሪው ከገመገመ በኋላ የበጎ ፈቃደኛ ኮድዎን እና ሊንክዎን ይልክልዎታል።",
+            reply_markup=ReplyKeyboardRemove())
+        code = res["code"]
+        await notify_admin(
+            context,
+            f"🙋 <b>New volunteer request</b>\nCode (if approved): <b>{esc(code)}</b>\n"
+            f"Name: {esc(name)}\nPhone: {esc(phone)}\nTelegram: {mention(user)}",
+            parse_mode=ParseMode.HTML,
+            reply_markup=InlineKeyboardMarkup([[
+                InlineKeyboardButton("✅ Approve", callback_data=f"vA:{code}"),
+                InlineKeyboardButton("❌ Reject", callback_data=f"vR:{code}")]]))
+        raise ApplicationHandlerStop
+    context.user_data.pop("vol_step", None)  # unknown step: reset quietly
+
+
+async def volunteer_decision(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    q = update.callback_query
+    if not _is_admin(q):
+        await q.answer("Not authorized.", show_alert=True)
+        return
+    await q.answer()
+    action, code = q.data.split(":", 1)
+    approve = action == "vA"
+    try:
+        res = await asyncio.to_thread(volunteer_decide, code, approve)
+    except Exception as e:
+        logger.error("Volunteer decision failed | %s | %s", code, e, exc_info=True)
+        await q.message.reply_text(f"❌ Sheets problem for {code}:\n{e}")
+        return
+    if res is None:
+        await q.message.reply_text(f"❌ {code} not found in the Volunteers tab.")
+        return
+    row, prev = res
+    if prev != "pending":
+        await q.message.reply_text(f"{code} is already '{row.get('Status')}' - nothing changed.")
+        return
+    await _mark_admin_message(q, "\n\n" + ("✅ <b>APPROVED</b>" if approve else "❌ <b>REJECTED</b>"))
+    tid = _vol_tid(row)
+    if not tid:
+        return
+    if approve:
+        text = (f"🎉 You are approved as a volunteer!\nYour code: {code}\nYour link: {_vol_link(context, code)}\n"
+                f"Please fill in the agreement form (use your code {code}): https://forms.gle/D1CGwim3kwVQUSqM8\n"
+                f"Then contact the admin to get your poster.\n\n"
+                f"🎉 በጎ ፈቃደኛ ሆነው ተቀብለንዎታል!\nኮድዎ፦ {code}\nሊንክዎ፦ {_vol_link(context, code)}\n"
+                f"እባክዎ የስምምነት ቅጹን ይሙሉ (ኮድዎን {code} ይጠቀሙ)፦ https://forms.gle/D1CGwim3kwVQUSqM8\n"
+                f"ከዚያ ፖስተርዎን ለመውሰድ አስተዳዳሪውን ያነጋግሩ።")
+    else:
+        text = ("Sorry, your volunteer request was not approved this time.\n"
+                "ይቅርታ፣ የበጎ ፈቃደኝነት ጥያቄዎ በዚህ ጊዜ አልተፈቀደም።")
+    try:
+        await context.bot.send_message(int(tid), text)
+    except Exception:
+        logger.exception("Could not message volunteer %s", tid)
+        await q.message.reply_text(f"⚠️ Could not message the volunteer ({code}). Send them their link yourself:\n"
+                                   f"{_vol_link(context, code)}")
+
+
+async def cmd_volunteers(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    if not _is_admin_user(update):
+        return
+    try:
+        stats = await asyncio.to_thread(volunteer_stats)
+    except Exception as e:
+        await update.effective_message.reply_text(f"❌ Could not read the Volunteers tab:\n{e}")
+        return
+    if not stats:
+        await update.effective_message.reply_text("No volunteers yet. Add rows in the Volunteers tab or share /volunteer.")
+        return
+    chunk = "👥 <b>Volunteers</b>\n"
+    for v in stats:
+        line = "\n" + _vol_line(v) + "\n"
+        if len(chunk) + len(line) > 3500:
+            await update.effective_message.reply_text(chunk, parse_mode=ParseMode.HTML)
+            chunk = ""
+        chunk += line
+    if chunk:
+        await update.effective_message.reply_text(chunk, parse_mode=ParseMode.HTML)
+
+
+async def cmd_mystats(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    try:
+        stats = await asyncio.to_thread(volunteer_stats)
+    except Exception:
+        logger.exception("mystats failed")
+        return
+    mine = [v for v in stats if v["tid"] == str(update.effective_user.id)]
+    if not mine:
+        await update.effective_message.reply_text(
+            "No volunteer record is linked to this Telegram account. Use /volunteer to sign up.\n"
+            "ከዚህ አካውንት ጋር የተያያዘ የበጎ ፈቃደኛ መረጃ የለም። ለመመዝገብ /volunteer ይጠቀሙ።")
+        return
+    await update.effective_message.reply_text("\n\n".join(_vol_line(v) for v in mine), parse_mode=ParseMode.HTML)
+
+
+# --------------------------------------------------------------------------- #
 # Misc handlers
 # --------------------------------------------------------------------------- #
 async def fallback_hint(update: Update, context: ContextTypes.DEFAULT_TYPE):
@@ -2566,6 +2828,13 @@ def build_application() -> Application:
         ],
         allow_reentry=True,
     )
+    # Volunteer sign-up (NEW). Group -1 runs before the main flow but only acts while the person is signing up.
+    app.add_handler(MessageHandler(CONTACT_OR_TEXT, volunteer_input), group=-1)
+    app.add_handler(CommandHandler("start", volunteer_reset, filters=PRIVATE), group=-1)
+    app.add_handler(CommandHandler("volunteer", cmd_volunteer, filters=PRIVATE))
+    app.add_handler(CommandHandler("volunteers", cmd_volunteers))
+    app.add_handler(CommandHandler("mystats", cmd_mystats))
+    app.add_handler(CallbackQueryHandler(volunteer_decision, pattern=r"^(vA|vR):"))
     app.add_handler(conv)
     app.add_handler(CallbackQueryHandler(admin_decision, pattern=r"^(tA|tR|cA|cR):"))
     app.add_handler(CallbackQueryHandler(application_decision, pattern=r"^(aS|aR):"))
@@ -2599,6 +2868,7 @@ async def register_commands(bot):
                   BotCommand("jobs", "Open jobs and applicants"),
                   BotCommand("tutor", "Find a tutor: full record + ID (phone or name)"),
                   BotCommand("client", "Find a client request (phone, name, job code)")]
+    admin.append(BotCommand("volunteers", "Volunteer scans and results"))
     try:
         await bot.set_my_commands(en)
         await bot.set_my_commands(am, language_code="am")

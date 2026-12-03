@@ -4,6 +4,9 @@ Horizon Tutors Hub - Telegram bot (Adama & Bishoftu, Ethiopia)
 
 Google Sheet "Adama Tutors Database" tabs used:
   Tutors, Client_Requests, Matches, Applications, Settings
+  + Volunteers, Referrals (NEW - created automatically at startup if missing)
+
+Optional extra column "Referred By" on Tutors, Client_Requests and Matches (add it at the end of row 1).
 
 ID photos are kept as Telegram file_id by default (USE_DRIVE=0). Set USE_DRIVE=1 only if the
 Drive folder is inside a Google Workspace Shared Drive.
@@ -231,7 +234,8 @@ def service_account_email() -> str:
 
 # --------------------------------------------------------------------------- #
 # Sheet layout (must match row 1 of each tab; extra columns are fine)
-#   Optional extra columns filled automatically if present: "Language", "Requirements"
+#   Optional extra columns filled automatically if present:
+#   "Language", "Requirements" and "Referred By" (Tutors / Client_Requests / Matches)
 # --------------------------------------------------------------------------- #
 TUTOR_HEADERS = [
     "Timestamp", "Telegram ID", "Username", "Name", "Phone", "Gender",
@@ -252,6 +256,8 @@ APPLICATION_HEADERS = [
     "Timestamp", "Job Code", "Tutor Telegram", "Tutor Name", "Tutor Phone", "Status", "Admin Notes",
 ]
 SETTINGS_HEADERS = ["Key", "Value", "Description"]
+VOLUNTEER_HEADERS = ["Code", "Name", "Phone", "Status", "Notes"]
+REFERRAL_HEADERS = ["Timestamp", "Telegram ID", "Username", "Code"]
 
 TABS = {
     "Tutors": {"headers": TUTOR_HEADERS, "code": "Telegram ID", "verify": "Telegram ID"},
@@ -259,6 +265,8 @@ TABS = {
     "Matches": {"headers": MATCH_HEADERS, "verify": "Logged Date"},
     "Applications": {"headers": APPLICATION_HEADERS, "verify": "Timestamp"},
     "Settings": {"headers": SETTINGS_HEADERS, "verify": "Key"},
+    "Volunteers": {"headers": VOLUNTEER_HEADERS, "verify": "Code"},
+    "Referrals": {"headers": REFERRAL_HEADERS, "verify": "Timestamp"},
 }
 
 SETTINGS_DEFAULTS = {
@@ -753,6 +761,7 @@ def select_application(code: str, tid) -> dict:
         "Tutor Name": app.get("Tutor Name", ""), "Tutor Phone": app.get("Tutor Phone", ""),
         "Budget Number": job.get("Budget Number", ""), "Trial End Date": "",
         "Commission Terms": commission, "Payment Status": "Pending",
+        "Referred By": job.get("Referred By", ""),
     })
     tmap = tutor_map()
     others = []
@@ -782,6 +791,68 @@ def reject_application(code: str, tid) -> dict:
         raise BusinessError(f"This application is already: {app.get('Status')}.")
     set_cells("Applications", app_row, {"Status": "Rejected"})
     return {"app": app, "tutor": tutor_map().get(str(tid))}
+
+
+# ---- Volunteer referrals (NEW) --------------------------------------------- #
+# Volunteers live in the "Volunteers" tab (Code, Name, Phone, Status, Notes). To add one, just add a row
+# there - no code change needed. Their poster QR links to  https://t.me/<bot>?start=ref_<Code>.
+@sheets_guard("Volunteer lookup")
+def find_volunteer(code: str):
+    c = (code or "").strip().lower()
+    if not c:
+        return None
+    for _, d in read_rows("Volunteers"):
+        if (d.get("Code") or "").strip().lower() == c:
+            if (d.get("Status") or "Active").strip().lower() in ("", "active"):
+                return d
+            return None
+    return None
+
+
+@sheets_guard("Referral log")
+def log_referral(tid, username, code) -> bool:
+    """Only NEW people count: skip anyone already in Tutors/Client_Requests or already logged."""
+    for tab in ("Client_Requests", "Tutors"):
+        for _, d in read_rows(tab):
+            if digits(d.get("Telegram ID")) == str(tid):
+                return False
+    for _, d in read_rows("Referrals"):
+        if digits(d.get("Telegram ID")) == str(tid):
+            return False
+    append_dict("Referrals", {"Timestamp": now_str(), "Telegram ID": str(tid),
+                              "Username": username, "Code": code})
+    return True
+
+
+@sheets_guard("Referral lookup")
+def first_referrer(tid) -> str:
+    for _, d in read_rows("Referrals"):  # sheet order = time order, so the first match = first touch
+        if digits(d.get("Telegram ID")) == str(tid):
+            return (d.get("Code") or "").strip()
+    return ""
+
+
+async def referrer_of(user_id) -> str:
+    try:
+        return await asyncio.to_thread(first_referrer, user_id)
+    except Exception:
+        logger.exception("Referral lookup failed (ignored)")
+        return ""
+
+
+async def record_referral(update: Update, payload: str):
+    code = re.sub(r"[^A-Za-z0-9_-]", "", payload)[:32]
+    if not code:
+        return
+    user = update.effective_user
+    try:
+        vol = await asyncio.to_thread(find_volunteer, code)
+        if vol:
+            await asyncio.to_thread(log_referral, user.id, user_tag(user), vol["Code"].strip())
+        else:
+            logger.info("Unknown or inactive referral code %r from user %s", code, user.id)
+    except Exception:
+        logger.exception("Referral tracking failed (ignored; registration continues)")
 
 
 # --------------------------------------------------------------------------- #
@@ -898,10 +969,13 @@ def run_startup_checks() -> list:
             try:
                 headers = _read_headers(ws, tab)
                 if tab in ("Tutors", "Client_Requests"):
-                    for opt in ("Language", "Requirements"):
+                    for opt in ("Language", "Requirements", "Referred By"):
                         if opt not in headers:
                             logger.info("Tab '%s': optional column '%s' not present (add it to store this data).",
                                         tab, opt)
+                if tab == "Matches" and "Referred By" not in headers:
+                    logger.info("Tab 'Matches': optional column 'Referred By' not present "
+                                "(add it to see which volunteer brought each job).")
             except SheetsError as e:
                 problems.append(str(e))
         # Settings defaults
@@ -1407,7 +1481,11 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if code:
             await apply_intro(update, context, code)
             return ConversationHandler.END
+    # Volunteer poster links look like  t.me/<bot>?start=ref_V1  (code must exist in the Volunteers tab)
+    ref_payload = args[0][4:] if args and args[0].lower().startswith("ref_") else ""
     context.user_data.clear()
+    if ref_payload:
+        await record_referral(update, ref_payload)
     await update.effective_message.reply_text(
         "Please choose your language / እባክዎ ቋንቋ ይምረጡ",
         reply_markup=InlineKeyboardMarkup([[
@@ -1704,6 +1782,7 @@ async def tutor_id(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Status": "Pending",
             "ID File ID": ud["id_ref"],
             "Language": lang_of(context),
+            "Referred By": await referrer_of(user.id),
         }
         try:
             code, rng = await asyncio.to_thread(append_with_code, "Tutors", data)
@@ -1795,6 +1874,7 @@ async def client_budget(update: Update, context: ContextTypes.DEFAULT_TYPE):
             "Channel Msg ID": "",
             "Requirements": ud.get("req", ""),
             "Language": lang_of(context),
+            "Referred By": await referrer_of(user.id),
         }
         try:
             code, rng = await asyncio.to_thread(append_with_code, "Client_Requests", data)

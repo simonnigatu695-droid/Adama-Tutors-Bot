@@ -1049,7 +1049,7 @@ GRADE_LABELS["UNI"] = "University / College"
 
 TEXT = {
     "en": {
-        "menu": "👋 Welcome to Horizon Tutors Hub!\n\nWe connect families in Adama and Bishoftu with trusted, ID-verified tutors, so learning at home is simple, safe and stress-free. 🎓\n\nHow can we help you today?",
+        "menu": "👋 Welcome to Horizon Tutors Hub!\n\nWe connect families in Adama, Bishoftu and Addis Ababa with trusted, ID-verified tutors, so learning at home is simple, safe and stress-free. 🎓\n\nHow can we help you today?",
         "btn_tutor": "👨‍🏫 I'm a Tutor - I want jobs",
         "btn_client": "🔎 I Need a Tutor",
         "use_buttons": "Please tap one of the buttons above 👆",
@@ -1073,7 +1073,8 @@ TEXT = {
         "ask_city": "📍 Which city are you in?",
         "adama": "Adama",
         "bishoftu": "Bishoftu",
-        "ask_hood": "🏘 Which neighborhood / area?",
+        "addis": "Addis Ababa",
+        "ask_hood": "🏘 Please type your area: sub-city (if any), neighborhood and a specific location or landmark.\n\nExample: Bole sub-city, Gerji, near the church",
         "ask_id": "🪪 Almost done! To keep every family safe, all our tutors are ID-verified. Please send a clear photo of the front of your National ID.\n\n💡 Tip: send it as a File (no compression) and make sure all the text is readable.",
         "not_image": "Please send an image (photo) of your ID.",
         "too_large": "That file is too large. Please send an image under 15 MB.",
@@ -1099,7 +1100,7 @@ TEXT = {
         "error": "Something went wrong. Please try again with /start.",
         "paused": "🚧 We're not accepting new submissions right now. Please try again later.",
         "support": "Need help? {handle} | {phone}",
-        "help": "ℹ️ Horizon Tutors Hub connects students with verified tutors in Adama and Bishoftu.\n\n/start - register as a tutor or request a tutor\n/cancel - cancel what you're doing\n/myapplications - your job applications (tutors)\n/help - this message\n\nTo apply for a job, tap “Apply” under the job post in our channel.",
+        "help": "ℹ️ Horizon Tutors Hub connects students with verified tutors in Adama, Bishoftu and Addis Ababa.\n\n/start - register as a tutor or request a tutor\n/cancel - cancel what you're doing\n/myapplications - your job applications (tutors)\n/help - this message\n\nTo apply for a job, tap “Apply” under the job post in our channel.",
         "apply_card": "📌 <b>Job {code}</b>\n🎓 Grade: {grade}\n📚 Subject: {subject}\n📍 Area: {area}\n🕒 Schedule: {duration}\n💰 Salary: {budget}\n\nInterested? Tap Apply and we'll send your application to our team.",
         "btn_apply": "✅ Apply",
         "apply_not_registered": "To apply you must first register as a tutor. Send /start.",
@@ -1130,7 +1131,7 @@ TEXT = {
         "join_prompt": "📢 Join our channel so you never miss a new tutoring job or update 👇",
     },
     "am": {
-        "menu": "👋 እንኳን ወደ ሆራይዘን ቱተርስ ሃብ በደህና መጡ!\n\nበአዳማ እና በቢሾፍቱ ለሚገኙ ቤተሰቦች መታወቂያቸው የተረጋገጠ ታማኝ አስተማሪዎችን እናገናኛለን። ትምህርት በቤት ውስጥ ቀላል፣ አስተማማኝ እና ከጭንቀት ነጻ እንዲሆን። 🎓\n\nዛሬ እንዴት ልንረዳዎት እንችላለን?",
+        "menu": "👋 እንኳን ወደ ሆራይዘን ቱተርስ ሃብ በደህና መጡ!\n\nበአዳማ፣ በቢሾፍቱ እና በአዲስ አበባ ለሚገኙ ቤተሰቦች መታወቂያቸው የተረጋገጠ ታማኝ አስተማሪዎችን እናገናኛለን። ትምህርት በቤት ውስጥ ቀላል፣ አስተማማኝ እና ከጭንቀት ነጻ እንዲሆን። 🎓\n\nዛሬ እንዴት ልንረዳዎት እንችላለን?",
         "btn_tutor": "👨‍🏫 አስተማሪ ነኝ - ሥራ እፈልጋለሁ",
         "btn_client": "🔎 አስተማሪ እፈልጋለሁ",
         "use_buttons": "እባክዎ ከላይ ካሉት አማራጮች አንዱን ይጫኑ 👆",
@@ -1154,7 +1155,8 @@ TEXT = {
         "ask_city": "📍 በየትኛው ከተማ ነው የሚኖሩት?",
         "adama": "አዳማ",
         "bishoftu": "ቢሾፍቱ",
-        "ask_hood": "🏘 የትኛው ሰፈር / አካባቢ ነው?",
+        "addis": "አዲስ አበባ",
+        "ask_hood": "🏘 እባክዎ አካባቢዎን ይጻፉ፦ ክፍለ ከተማ (ካለ)፣ ሰፈር እና ትክክለኛ ቦታ ወይም የሚታወቅ ምልክት።\n\nምሳሌ፦ ቦሌ ክፍለ ከተማ፣ ገርጂ፣ ቤተ ክርስቲያኑ አጠገብ",
         "ask_id": "🪪 ሊጨርሱ ነው! ቤተሰቦችን ለመጠበቅ ሁሉም አስተማሪዎቻችን መታወቂያቸው ይረጋገጣል። እባክዎ የብሔራዊ መታወቂያዎን የፊት ገጽ ግልጽ ፎቶ ይላኩ።\n\n💡 ጠቃሚ ምክር፦ ጽሑፉ በግልጽ እንዲነበብ ፎቶውን እንደ ፋይል (File) ይላኩ።",
         "not_image": "እባክዎ የመታወቂያዎን ምስል (ፎቶ) ይላኩ።",
         "too_large": "ፋይሉ በጣም ትልቅ ነው። እባክዎ ከ15 ሜጋባይት በታች የሆነ ምስል ይላኩ።",
@@ -1180,7 +1182,7 @@ TEXT = {
         "error": "የሆነ ችግር ተፈጥሯል። እባክዎ በ /start እንደገና ይሞክሩ።",
         "paused": "🚧 በአሁኑ ጊዜ አዳዲስ ጥያቄዎችን አንቀበልም። እባክዎ ቆይተው ይሞክሩ።",
         "support": "እርዳታ ይፈልጋሉ? {handle} | {phone}",
-        "help": "ℹ️ ሆራይዘን ቱተርስ ሃብ በአዳማ እና ቢሾፍቱ ተማሪዎችን ከተረጋገጡ አስተማሪዎች ጋር ያገናኛል።\n\n/start - እንደ አስተማሪ ለመመዝገብ ወይም አስተማሪ ለመፈለግ\n/cancel - የጀመሩትን ለመሰረዝ\n/myapplications - የእርስዎ የሥራ ማመልከቻዎች (አስተማሪዎች)\n/help - ይህ መልዕክት\n\nለሥራ ለማመልከት በቻናላችን ላይ ባለው ልጥፍ ስር “አመልክት” ይጫኑ።",
+        "help": "ℹ️ ሆራይዘን ቱተርስ ሃብ በአዳማ፣ ቢሾፍቱ እና በአዲስ አበባ ተማሪዎችን ከተረጋገጡ አስተማሪዎች ጋር ያገናኛል።\n\n/start - እንደ አስተማሪ ለመመዝገብ ወይም አስተማሪ ለመፈለግ\n/cancel - የጀመሩትን ለመሰረዝ\n/myapplications - የእርስዎ የሥራ ማመልከቻዎች (አስተማሪዎች)\n/help - ይህ መልዕክት\n\nለሥራ ለማመልከት በቻናላችን ላይ ባለው ልጥፍ ስር “አመልክት” ይጫኑ።",
         "apply_card": "📌 <b>ሥራ {code}</b>\n🎓 ክፍል፦ {grade}\n📚 ትምህርት፦ {subject}\n📍 አካባቢ፦ {area}\n🕒 የጊዜ ሰሌዳ፦ {duration}\n💰 ደመወዝ፦ {budget}\n\nፍላጎት አለዎት? “አመልክት” ይጫኑ፤ ማመልከቻዎን ለቡድናችን እንልካለን።",
         "btn_apply": "✅ አመልክት",
         "apply_not_registered": "ለማመልከት መጀመሪያ እንደ አስተማሪ መመዝገብ አለብዎት። /start ይላኩ።",
@@ -1296,6 +1298,8 @@ def city_keyboard(context):
     return InlineKeyboardMarkup([[
         InlineKeyboardButton(tr(context, "adama"), callback_data="city:Adama"),
         InlineKeyboardButton(tr(context, "bishoftu"), callback_data="city:Bishoftu"),
+    ], [
+        InlineKeyboardButton(tr(context, "addis"), callback_data="city:Addis Ababa"),
     ]])
 
 
@@ -2683,10 +2687,10 @@ async def volunteer_decision(update: Update, context: ContextTypes.DEFAULT_TYPE)
         return
     if approve:
         text = (f"🎉 You are approved as a volunteer!\nYour code: {code}\nYour link: {_vol_link(context, code)}\n"
-                f"Please fill in the agreement form (use your code {code}): https://forms.gle/D1CGwim3kwVQUSqM8\n"
+                f"Please fill in the agreement form (use your code {code}): https://forms.gle/RY7h2tArhHCbhrFi9\n"
                 f"Then contact the admin to get your poster.\n\n"
                 f"🎉 በጎ ፈቃደኛ ሆነው ተቀብለንዎታል!\nኮድዎ፦ {code}\nሊንክዎ፦ {_vol_link(context, code)}\n"
-                f"እባክዎ የስምምነት ቅጹን ይሙሉ (ኮድዎን {code} ይጠቀሙ)፦ https://forms.gle/D1CGwim3kwVQUSqM8\n"
+                f"እባክዎ የስምምነት ቅጹን ይሙሉ (ኮድዎን {code} ይጠቀሙ)፦ https://forms.gle/RY7h2tArhHCbhrFi9\n"
                 f"ከዚያ ፖስተርዎን ለመውሰድ አስተዳዳሪውን ያነጋግሩ።")
     else:
         text = ("Sorry, your volunteer request was not approved this time.\n"
@@ -2780,7 +2784,7 @@ def build_application() -> Application:
                       MessageHandler(TEXT_ONLY, use_buttons(T_GRADE))],
             T_GRADE_TEXT: [MessageHandler(TEXT_ONLY, tutor_grade_text)],
             T_CITY: [CallbackQueryHandler(choice_step("city", T_HOOD, "ask_hood"),
-                                          pattern=r"^city:(Adama|Bishoftu)$"),
+                                          pattern=r"^city:(Adama|Bishoftu|Addis Ababa)$"),
                      MessageHandler(TEXT_ONLY, use_buttons(T_CITY))],
             T_HOOD: [MessageHandler(TEXT_ONLY, text_step(T_HOOD, "hood", T_ID, "ask_id"))],
             T_ID: [
@@ -2803,7 +2807,7 @@ def build_application() -> Application:
             C_SUBJECT: [MessageHandler(TEXT_ONLY, text_step(C_SUBJECT, "subject", C_CITY, "ask_city",
                                                             markup_fn=city_keyboard))],
             C_CITY: [CallbackQueryHandler(choice_step("city", C_HOOD, "ask_hood"),
-                                          pattern=r"^city:(Adama|Bishoftu)$"),
+                                          pattern=r"^city:(Adama|Bishoftu|Addis Ababa)$"),
                      MessageHandler(TEXT_ONLY, use_buttons(C_CITY))],
             C_HOOD: [MessageHandler(TEXT_ONLY, text_step(C_HOOD, "hood", C_GENDER, "ask_gender_pref",
                                                          markup_fn=gpref_keyboard))],

@@ -2695,15 +2695,20 @@ async def partner_decision(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if approve:
         text = (f"🎉 You are approved as a referral partner!\nYour code: {code}\nYour link: {_partner_link(context, code)}\n"
                 f"Please fill in the agreement form (use your code {code}): https://forms.gle/6pzaqjAmEfQMEiZcA\n"
-                f"Then contact the admin to get your poster.\n\n"
+                f"Then message the admin (@simon_1919) to get your poster.\n\n"
                 f"🎉 የሪፈራል አጋር ሆነው ተቀብለንዎታል!\nኮድዎ፦ {code}\nሊንክዎ፦ {_partner_link(context, code)}\n"
                 f"እባክዎ የስምምነት ቅጹን ይሙሉ (ኮድዎን {code} ይጠቀሙ)፦ https://forms.gle/6pzaqjAmEfQMEiZcA\n"
-                f"ከዚያ ፖስተርዎን ለመውሰድ አስተዳዳሪውን ያነጋግሩ።")
+                f"ከዚያ ፖስተርዎን ለመውሰድ አስተዳዳሪውን (@simon_1919) ያነጋግሩ።")
     else:
         text = ("Sorry, your referral partner request was not approved this time.\n"
                 "ይቅርታ፣ የሪፈራል አጋርነት ጥያቄዎ በዚህ ጊዜ አልተፈቀደም።")
     try:
         await context.bot.send_message(int(tid), text)
+        if approve:
+            # invite the new partner to the channel (same prompt used after tutor / client registration)
+            await context.bot.send_message(
+                int(tid), tr_lang("en", "join_prompt") + "\n" + tr_lang("am", "join_prompt"),
+                reply_markup=join_markup("en"))
     except Exception:
         logger.exception("Could not message referral partner %s", tid)
         await q.message.reply_text(f"⚠️ Could not message the referral partner ({code}). Send them their link yourself:\n"

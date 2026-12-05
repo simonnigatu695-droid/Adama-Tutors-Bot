@@ -4,7 +4,7 @@ Horizon Tutors Hub - Telegram bot (Adama & Bishoftu, Ethiopia)
 
 Google Sheet "Adama Tutors Database" tabs used:
   Tutors, Client_Requests, Matches, Applications, Settings
-  + Volunteers, Referrals (NEW - created automatically at startup if missing)
+  + Referral_Partners, Referrals (NEW - created automatically at startup if missing)
 
 Optional extra column "Referred By" on Tutors, Client_Requests and Matches (add it at the end of row 1).
 
@@ -256,7 +256,9 @@ APPLICATION_HEADERS = [
     "Timestamp", "Job Code", "Tutor Telegram", "Tutor Name", "Tutor Phone", "Status", "Admin Notes",
 ]
 SETTINGS_HEADERS = ["Key", "Value", "Description"]
-VOLUNTEER_HEADERS = ["Code", "Name", "Phone", "Status", "Notes"]
+PARTNER_TAB = "Referral_Partners"      # was "Volunteers" (renamed automatically at startup)
+LEGACY_PARTNER_TAB = "Volunteers"
+PARTNER_HEADERS = ["Code", "Name", "Phone", "Status", "Notes"]
 REFERRAL_HEADERS = ["Timestamp", "Telegram ID", "Username", "Code"]
 
 TABS = {
@@ -265,7 +267,7 @@ TABS = {
     "Matches": {"headers": MATCH_HEADERS, "verify": "Logged Date"},
     "Applications": {"headers": APPLICATION_HEADERS, "verify": "Timestamp"},
     "Settings": {"headers": SETTINGS_HEADERS, "verify": "Key"},
-    "Volunteers": {"headers": VOLUNTEER_HEADERS, "verify": "Code"},
+    PARTNER_TAB: {"headers": PARTNER_HEADERS, "verify": "Code"},
     "Referrals": {"headers": REFERRAL_HEADERS, "verify": "Timestamp"},
 }
 
@@ -793,15 +795,15 @@ def reject_application(code: str, tid) -> dict:
     return {"app": app, "tutor": tutor_map().get(str(tid))}
 
 
-# ---- Volunteer referrals (NEW) --------------------------------------------- #
-# Volunteers live in the "Volunteers" tab (Code, Name, Phone, Status, Notes). To add one, just add a row
+# ---- Referral partner referrals (NEW) --------------------------------------------- #
+# Referral partners live in the "Referral_Partners" tab (Code, Name, Phone, Status, Notes). To add one, just add a row
 # there - no code change needed. Their poster QR links to  https://t.me/<bot>?start=ref_<Code>.
-@sheets_guard("Volunteer lookup")
-def find_volunteer(code: str):
+@sheets_guard("Referral partner lookup")
+def find_partner(code: str):
     c = (code or "").strip().lower()
     if not c:
         return None
-    for _, d in read_rows("Volunteers"):
+    for _, d in read_rows(PARTNER_TAB):
         if (d.get("Code") or "").strip().lower() == c:
             if (d.get("Status") or "Active").strip().lower() in ("", "active"):
                 return d
@@ -846,7 +848,7 @@ async def record_referral(update: Update, payload: str):
         return
     user = update.effective_user
     try:
-        vol = await asyncio.to_thread(find_volunteer, code)
+        vol = await asyncio.to_thread(find_partner, code)
         if vol:
             await asyncio.to_thread(log_referral, user.id, user_tag(user), vol["Code"].strip())
         else:
@@ -956,6 +958,10 @@ def run_startup_checks() -> list:
     try:
         ss = get_spreadsheet()
         existing = {w.title for w in ss.worksheets()}
+        if LEGACY_PARTNER_TAB in existing and PARTNER_TAB not in existing:
+            ss.worksheet(LEGACY_PARTNER_TAB).update_title(PARTNER_TAB)
+            existing = (existing - {LEGACY_PARTNER_TAB}) | {PARTNER_TAB}
+            logger.warning("Renamed tab '%s' to '%s'.", LEGACY_PARTNER_TAB, PARTNER_TAB)
         for tab, cfg in TABS.items():
             created = False
             if tab not in existing:
@@ -975,7 +981,7 @@ def run_startup_checks() -> list:
                                         tab, opt)
                 if tab == "Matches" and "Referred By" not in headers:
                     logger.info("Tab 'Matches': optional column 'Referred By' not present "
-                                "(add it to see which volunteer brought each job).")
+                                "(add it to see which referral partner brought each job).")
             except SheetsError as e:
                 problems.append(str(e))
         # Settings defaults
@@ -1485,7 +1491,7 @@ async def cmd_start(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if code:
             await apply_intro(update, context, code)
             return ConversationHandler.END
-    # Volunteer poster links look like  t.me/<bot>?start=ref_V1  (code must exist in the Volunteers tab)
+    # Referral partner poster links look like  t.me/<bot>?start=ref_V1  (code must exist in the "Referral_Partners" tab)
     ref_payload = args[0][4:] if args and args[0].lower().startswith("ref_") else ""
     context.user_data.clear()
     if ref_payload:
@@ -2479,58 +2485,58 @@ async def application_decision(update: Update, context: ContextTypes.DEFAULT_TYP
 
 
 # --------------------------------------------------------------------------- #
-# Volunteer section (NEW): self-signup, admin approval and stats
-#   /volunteer   - a person signs up (name + phone). A row is added to the "Volunteers" tab with
+# Referral partner section (NEW): self-signup, admin approval and stats
+#   /partner     - a person signs up (name + phone). A row is added to the "Referral_Partners" tab with
 #                  Status "Pending" and the next free code (V6, V7 ...). Scans of a Pending code are ignored.
 #   Approve/Reject buttons go to the admin. Approve => Status "Active" and the person gets their link.
-#   /volunteers  - admin: scans, tutors, client requests and matches per volunteer code.
-#   /mystats     - a volunteer who signed up through the bot sees their own numbers.
-# Volunteers you add by hand in the sheet keep working exactly as before. No existing column is changed;
-# the volunteer's Telegram ID is stored inside the existing "Notes" column as  tg:<id>.
+#   /partners    - admin: scans, tutors, client requests and matches per referral partner code.
+#   /mystats     - a referral partner who signed up through the bot sees their own numbers.
+# Referral partners you add by hand in the sheet keep working exactly as before. No existing column is changed;
+# the partner's Telegram ID is stored inside the existing "Notes" column as  tg:<id>.
 # --------------------------------------------------------------------------- #
 from telegram.ext import ApplicationHandlerStop
 
 
-def _vol_tid(d: dict) -> str:
+def _partner_tid(d: dict) -> str:
     m = re.search(r"tg:(\d+)", d.get("Notes") or "")
     return m.group(1) if m else ""
 
 
-@sheets_guard("Volunteer signup")
-def volunteer_signup(tid, username, name, phone) -> dict:
+@sheets_guard("Referral partner signup")
+def partner_signup(tid, username, name, phone) -> dict:
     with _SHEET_WRITE_LOCK:
-        rows = read_rows("Volunteers")
+        rows = read_rows(PARTNER_TAB)
         top = 0
         for _, d in rows:
             same_phone = normalize_phone(d.get("Phone") or "") == phone
-            if _vol_tid(d) == str(tid) or same_phone:
+            if _partner_tid(d) == str(tid) or same_phone:
                 return {"status": "exists", "code": (d.get("Code") or "").strip(),
                         "state": (d.get("Status") or "Active").strip() or "Active"}
             m = re.fullmatch(r"[Vv](\d+)", (d.get("Code") or "").strip())
             if m:
                 top = max(top, int(m.group(1)))
         code = f"V{top + 1}"
-        append_dict("Volunteers", {
+        append_dict(PARTNER_TAB, {
             "Code": code, "Name": name, "Phone": phone, "Status": "Pending",
             "Notes": f"tg:{tid} {username} signed up via bot {now_str()}".replace("  ", " ")})
     return {"status": "new", "code": code}
 
 
-@sheets_guard("Volunteer decision")
-def volunteer_decide(code: str, approve: bool):
-    """Returns (row_dict, previous_status) or None. Only a Pending volunteer can be decided."""
+@sheets_guard("Referral partner decision")
+def partner_decide(code: str, approve: bool):
+    """Returns (row_dict, previous_status) or None. Only a Pending referral partner can be decided."""
     with _SHEET_WRITE_LOCK:
-        for row_no, d in read_rows("Volunteers"):
+        for row_no, d in read_rows(PARTNER_TAB):
             if (d.get("Code") or "").strip().lower() == code.strip().lower():
                 prev = (d.get("Status") or "").strip().lower()
                 if prev == "pending":
-                    set_cells("Volunteers", row_no, {"Status": "Active" if approve else "Inactive"})
+                    set_cells(PARTNER_TAB, row_no, {"Status": "Active" if approve else "Inactive"})
                 return d, prev
     return None
 
 
-@sheets_guard("Volunteer stats")
-def volunteer_stats() -> list:
+@sheets_guard("Referral partner stats")
+def partner_stats() -> list:
     counts = {}
 
     def bump(code, key):
@@ -2546,47 +2552,47 @@ def volunteer_stats() -> list:
             for _, d in read_rows(tab):
                 bump(d.get("Referred By"), key)
         except Exception:
-            logger.exception("Volunteer stats: could not read %s (skipped)", tab)
+            logger.exception("Referral partner stats: could not read %s (skipped)", tab)
     out = []
-    for _, d in read_rows("Volunteers"):
+    for _, d in read_rows(PARTNER_TAB):
         code = (d.get("Code") or "").strip()
         c = counts.get(code.lower(), {})
         out.append({"code": code, "name": (d.get("Name") or "").strip(),
-                    "status": (d.get("Status") or "Active").strip() or "Active", "tid": _vol_tid(d),
+                    "status": (d.get("Status") or "Active").strip() or "Active", "tid": _partner_tid(d),
                     "scans": c.get("scans", 0), "tutors": c.get("tutors", 0),
                     "clients": c.get("clients", 0), "matches": c.get("matches", 0)})
     return out
 
 
-def _vol_line(v: dict) -> str:
+def _partner_line(v: dict) -> str:
     return (f"<b>{esc(v['code'])}</b> · {esc(v['name'])} · {esc(v['status'])}\n"
             f"   scans {v['scans']} · tutors {v['tutors']} · requests {v['clients']} · matches {v['matches']}")
 
 
-def _vol_link(context, code: str) -> str:
+def _partner_link(context, code: str) -> str:
     return f"https://t.me/{context.bot.username}?start=ref_{code}"
 
 
-def _vol_phone_keyboard():
+def _partner_phone_keyboard():
     return ReplyKeyboardMarkup(
         [[KeyboardButton("📱 Share my phone / ስልኬን አጋራ", request_contact=True)]],
         resize_keyboard=True, one_time_keyboard=True, input_field_placeholder="0912345678")
 
 
-async def cmd_volunteer(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_partner(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data["vol_step"] = "name"
     await update.effective_message.reply_text(
-        "🙌 Thank you for volunteering with Horizon Tutors Hub!\nPlease type your full name.\n\n"
-        "ከ Horizon Tutors Hub ጋር በበጎ ፈቃደኝነት ስለሚሰሩ እናመሰግናለን!\nሙሉ ስምዎን ይጻፉ።")
+        "🙌 Thank you for joining Horizon Tutors Hub as a referral partner!\nPlease type your full name.\n\n"
+        "ከ Horizon Tutors Hub ጋር የሪፈራል አጋር ሆነው ስለሚሰሩ እናመሰግናለን!\nሙሉ ስምዎን ይጻፉ።")
 
 
-async def volunteer_reset(update: Update, context: ContextTypes.DEFAULT_TYPE):
-    """/start always leaves the volunteer sign-up (never blocks the normal flow)."""
+async def partner_reset(update: Update, context: ContextTypes.DEFAULT_TYPE):
+    """/start always leaves the referral partner sign-up (never blocks the normal flow)."""
     context.user_data.pop("vol_step", None)
     context.user_data.pop("vol_name", None)
 
 
-async def volunteer_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def partner_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
     step = context.user_data.get("vol_step")
     if not step:
         return  # not signing up: normal handlers continue as before
@@ -2600,13 +2606,13 @@ async def volunteer_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
         context.user_data["vol_step"] = "phone"
         await msg.reply_text("Now your phone number: tap the button or type it.\n"
                              "አሁን ስልክ ቁጥርዎን ይላኩ፡ ቁልፉን ይጫኑ ወይም ይጻፉ።",
-                             reply_markup=_vol_phone_keyboard())
+                             reply_markup=_partner_phone_keyboard())
         raise ApplicationHandlerStop
     if step == "phone":
         if msg.contact:
             if msg.contact.user_id and msg.contact.user_id != update.effective_user.id:
                 await msg.reply_text("Please share your own number.\nእባክዎ የራስዎን ቁጥር ይላኩ።",
-                                     reply_markup=_vol_phone_keyboard())
+                                     reply_markup=_partner_phone_keyboard())
                 raise ApplicationHandlerStop
             raw = msg.contact.phone_number or ""
         else:
@@ -2615,42 +2621,42 @@ async def volunteer_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
         if phone is None:
             await msg.reply_text("That number doesn't look right. Example: 0912345678\n"
                                  "ቁጥሩ ትክክል አይመስልም። ምሳሌ፡ 0912345678",
-                                 reply_markup=_vol_phone_keyboard())
+                                 reply_markup=_partner_phone_keyboard())
             raise ApplicationHandlerStop
         name = context.user_data.get("vol_name", "")
         context.user_data.pop("vol_step", None)
         context.user_data.pop("vol_name", None)
         user = update.effective_user
         try:
-            res = await asyncio.to_thread(volunteer_signup, user.id, user_tag(user), name, phone)
+            res = await asyncio.to_thread(partner_signup, user.id, user_tag(user), name, phone)
         except Exception:
-            logger.exception("Volunteer signup failed")
-            await msg.reply_text("Sorry, something went wrong. Please try /volunteer again later.\n"
-                                 "ይቅርታ፣ ችግር ተፈጥሯል። እባክዎ ቆይተው /volunteer ን እንደገና ይሞክሩ።",
+            logger.exception("Referral partner signup failed")
+            await msg.reply_text("Sorry, something went wrong. Please try /partner again later.\n"
+                                 "ይቅርታ፣ ችግር ተፈጥሯል። እባክዎ ቆይተው /partner ን እንደገና ይሞክሩ።",
                                  reply_markup=ReplyKeyboardRemove())
             raise ApplicationHandlerStop
         if res["status"] == "exists":
             state = res["state"].lower()
             if state == "active":
-                text = (f"You are already a volunteer. Your code: {res['code']}\n"
-                        f"Your link: {_vol_link(context, res['code'])}\n\n"
-                        f"አስቀድመው በጎ ፈቃደኛ ነዎት። ኮድዎ፦ {res['code']}")
+                text = (f"You are already a referral partner. Your code: {res['code']}\n"
+                        f"Your link: {_partner_link(context, res['code'])}\n\n"
+                        f"አስቀድመው የሪፈራል አጋር ነዎት። ኮድዎ፦ {res['code']}")
             elif state == "pending":
                 text = ("Your request is already waiting for the admin's approval.\n"
                         "ጥያቄዎ የአስተዳዳሪውን ውሳኔ በመጠበቅ ላይ ነው።")
             else:
-                text = ("A volunteer record with this phone or account already exists. "
+                text = ("A referral partner record with this phone or account already exists. "
                         "Please contact the admin.\nይህ ስልክ ወይም አካውንት አስቀድሞ ተመዝግቧል። አስተዳዳሪውን ያነጋግሩ።")
             await msg.reply_text(text, reply_markup=ReplyKeyboardRemove())
             raise ApplicationHandlerStop
         await msg.reply_text(
-            "✅ Request received. The admin will review it and send you your volunteer code and link.\n\n"
-            "✅ ጥያቄዎ ደርሷል። አስተዳዳሪው ከገመገመ በኋላ የበጎ ፈቃደኛ ኮድዎን እና ሊንክዎን ይልክልዎታል።",
+            "✅ Request received. The admin will review it and send you your referral partner code and link.\n\n"
+            "✅ ጥያቄዎ ደርሷል። አስተዳዳሪው ከገመገመ በኋላ የሪፈራል አጋር ኮድዎን እና ሊንክዎን ይልክልዎታል።",
             reply_markup=ReplyKeyboardRemove())
         code = res["code"]
         await notify_admin(
             context,
-            f"🙋 <b>New volunteer request</b>\nCode (if approved): <b>{esc(code)}</b>\n"
+            f"🙋 <b>New referral partner request</b>\nCode (if approved): <b>{esc(code)}</b>\n"
             f"Name: {esc(name)}\nPhone: {esc(phone)}\nTelegram: {mention(user)}",
             parse_mode=ParseMode.HTML,
             reply_markup=InlineKeyboardMarkup([[
@@ -2660,7 +2666,7 @@ async def volunteer_input(update: Update, context: ContextTypes.DEFAULT_TYPE):
     context.user_data.pop("vol_step", None)  # unknown step: reset quietly
 
 
-async def volunteer_decision(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def partner_decision(update: Update, context: ContextTypes.DEFAULT_TYPE):
     q = update.callback_query
     if not _is_admin(q):
         await q.answer("Not authorized.", show_alert=True)
@@ -2669,54 +2675,54 @@ async def volunteer_decision(update: Update, context: ContextTypes.DEFAULT_TYPE)
     action, code = q.data.split(":", 1)
     approve = action == "vA"
     try:
-        res = await asyncio.to_thread(volunteer_decide, code, approve)
+        res = await asyncio.to_thread(partner_decide, code, approve)
     except Exception as e:
-        logger.error("Volunteer decision failed | %s | %s", code, e, exc_info=True)
+        logger.error("Referral partner decision failed | %s | %s", code, e, exc_info=True)
         await q.message.reply_text(f"❌ Sheets problem for {code}:\n{e}")
         return
     if res is None:
-        await q.message.reply_text(f"❌ {code} not found in the Volunteers tab.")
+        await q.message.reply_text(f"❌ {code} not found in the Referral_Partners tab.")
         return
     row, prev = res
     if prev != "pending":
         await q.message.reply_text(f"{code} is already '{row.get('Status')}' - nothing changed.")
         return
     await _mark_admin_message(q, "\n\n" + ("✅ <b>APPROVED</b>" if approve else "❌ <b>REJECTED</b>"))
-    tid = _vol_tid(row)
+    tid = _partner_tid(row)
     if not tid:
         return
     if approve:
-        text = (f"🎉 You are approved as a volunteer!\nYour code: {code}\nYour link: {_vol_link(context, code)}\n"
-                f"Please fill in the agreement form (use your code {code}): https://forms.gle/RY7h2tArhHCbhrFi9\n"
+        text = (f"🎉 You are approved as a referral partner!\nYour code: {code}\nYour link: {_partner_link(context, code)}\n"
+                f"Please fill in the agreement form (use your code {code}): https://forms.gle/6pzaqjAmEfQMEiZcA\n"
                 f"Then contact the admin to get your poster.\n\n"
-                f"🎉 በጎ ፈቃደኛ ሆነው ተቀብለንዎታል!\nኮድዎ፦ {code}\nሊንክዎ፦ {_vol_link(context, code)}\n"
-                f"እባክዎ የስምምነት ቅጹን ይሙሉ (ኮድዎን {code} ይጠቀሙ)፦ https://forms.gle/RY7h2tArhHCbhrFi9\n"
+                f"🎉 የሪፈራል አጋር ሆነው ተቀብለንዎታል!\nኮድዎ፦ {code}\nሊንክዎ፦ {_partner_link(context, code)}\n"
+                f"እባክዎ የስምምነት ቅጹን ይሙሉ (ኮድዎን {code} ይጠቀሙ)፦ https://forms.gle/6pzaqjAmEfQMEiZcA\n"
                 f"ከዚያ ፖስተርዎን ለመውሰድ አስተዳዳሪውን ያነጋግሩ።")
     else:
-        text = ("Sorry, your volunteer request was not approved this time.\n"
-                "ይቅርታ፣ የበጎ ፈቃደኝነት ጥያቄዎ በዚህ ጊዜ አልተፈቀደም።")
+        text = ("Sorry, your referral partner request was not approved this time.\n"
+                "ይቅርታ፣ የሪፈራል አጋርነት ጥያቄዎ በዚህ ጊዜ አልተፈቀደም።")
     try:
         await context.bot.send_message(int(tid), text)
     except Exception:
-        logger.exception("Could not message volunteer %s", tid)
-        await q.message.reply_text(f"⚠️ Could not message the volunteer ({code}). Send them their link yourself:\n"
-                                   f"{_vol_link(context, code)}")
+        logger.exception("Could not message referral partner %s", tid)
+        await q.message.reply_text(f"⚠️ Could not message the referral partner ({code}). Send them their link yourself:\n"
+                                   f"{_partner_link(context, code)}")
 
 
-async def cmd_volunteers(update: Update, context: ContextTypes.DEFAULT_TYPE):
+async def cmd_partners(update: Update, context: ContextTypes.DEFAULT_TYPE):
     if not _is_admin_user(update):
         return
     try:
-        stats = await asyncio.to_thread(volunteer_stats)
+        stats = await asyncio.to_thread(partner_stats)
     except Exception as e:
-        await update.effective_message.reply_text(f"❌ Could not read the Volunteers tab:\n{e}")
+        await update.effective_message.reply_text(f"❌ Could not read the Referral_Partners tab:\n{e}")
         return
     if not stats:
-        await update.effective_message.reply_text("No volunteers yet. Add rows in the Volunteers tab or share /volunteer.")
+        await update.effective_message.reply_text("No referral partners yet. Add rows in the Referral_Partners tab or share /partner.")
         return
-    chunk = "👥 <b>Volunteers</b>\n"
+    chunk = "👥 <b>Referral partners</b>\n"
     for v in stats:
-        line = "\n" + _vol_line(v) + "\n"
+        line = "\n" + _partner_line(v) + "\n"
         if len(chunk) + len(line) > 3500:
             await update.effective_message.reply_text(chunk, parse_mode=ParseMode.HTML)
             chunk = ""
@@ -2727,17 +2733,17 @@ async def cmd_volunteers(update: Update, context: ContextTypes.DEFAULT_TYPE):
 
 async def cmd_mystats(update: Update, context: ContextTypes.DEFAULT_TYPE):
     try:
-        stats = await asyncio.to_thread(volunteer_stats)
+        stats = await asyncio.to_thread(partner_stats)
     except Exception:
         logger.exception("mystats failed")
         return
     mine = [v for v in stats if v["tid"] == str(update.effective_user.id)]
     if not mine:
         await update.effective_message.reply_text(
-            "No volunteer record is linked to this Telegram account. Use /volunteer to sign up.\n"
-            "ከዚህ አካውንት ጋር የተያያዘ የበጎ ፈቃደኛ መረጃ የለም። ለመመዝገብ /volunteer ይጠቀሙ።")
+            "No referral partner record is linked to this Telegram account. Use /partner to sign up.\n"
+            "ከዚህ አካውንት ጋር የተያያዘ የሪፈራል አጋር መረጃ የለም። ለመመዝገብ /partner ይጠቀሙ።")
         return
-    await update.effective_message.reply_text("\n\n".join(_vol_line(v) for v in mine), parse_mode=ParseMode.HTML)
+    await update.effective_message.reply_text("\n\n".join(_partner_line(v) for v in mine), parse_mode=ParseMode.HTML)
 
 
 # --------------------------------------------------------------------------- #
@@ -2832,13 +2838,13 @@ def build_application() -> Application:
         ],
         allow_reentry=True,
     )
-    # Volunteer sign-up (NEW). Group -1 runs before the main flow but only acts while the person is signing up.
-    app.add_handler(MessageHandler(CONTACT_OR_TEXT, volunteer_input), group=-1)
-    app.add_handler(CommandHandler("start", volunteer_reset, filters=PRIVATE), group=-1)
-    app.add_handler(CommandHandler("volunteer", cmd_volunteer, filters=PRIVATE))
-    app.add_handler(CommandHandler("volunteers", cmd_volunteers))
+    # Referral partner sign-up (NEW). Group -1 runs before the main flow but only acts while the person is signing up.
+    app.add_handler(MessageHandler(CONTACT_OR_TEXT, partner_input), group=-1)
+    app.add_handler(CommandHandler("start", partner_reset, filters=PRIVATE), group=-1)
+    app.add_handler(CommandHandler("partner", cmd_partner, filters=PRIVATE))
+    app.add_handler(CommandHandler("partners", cmd_partners))
     app.add_handler(CommandHandler("mystats", cmd_mystats))
-    app.add_handler(CallbackQueryHandler(volunteer_decision, pattern=r"^(vA|vR):"))
+    app.add_handler(CallbackQueryHandler(partner_decision, pattern=r"^(vA|vR):"))
     app.add_handler(conv)
     app.add_handler(CallbackQueryHandler(admin_decision, pattern=r"^(tA|tR|cA|cR):"))
     app.add_handler(CallbackQueryHandler(application_decision, pattern=r"^(aS|aR):"))
@@ -2861,10 +2867,14 @@ def build_application() -> Application:
 async def register_commands(bot):
     """Fills the Telegram 'Menu' button with commands (including /cancel)."""
     en = [BotCommand("start", "Start / restart"),
+          BotCommand("partner", "Become a referral partner"),
+          BotCommand("mystats", "My referral partner results"),
           BotCommand("cancel", "Cancel what you're doing"),
           BotCommand("myapplications", "My job applications"),
           BotCommand("help", "Help and support")]
     am = [BotCommand("start", "ጀምር / እንደገና ጀምር"),
+          BotCommand("partner", "የሪፈራል አጋር ይሁኑ"),
+          BotCommand("mystats", "የእኔ የሪፈራል ውጤት"),
           BotCommand("cancel", "የጀመሩትን ሰርዝ"),
           BotCommand("myapplications", "የእኔ ማመልከቻዎች"),
           BotCommand("help", "እርዳታ")]
@@ -2872,7 +2882,7 @@ async def register_commands(bot):
                   BotCommand("jobs", "Open jobs and applicants"),
                   BotCommand("tutor", "Find a tutor: full record + ID (phone or name)"),
                   BotCommand("client", "Find a client request (phone, name, job code)")]
-    admin.append(BotCommand("volunteers", "Volunteer scans and results"))
+    admin.append(BotCommand("partners", "Referral partner scans and results"))
     try:
         await bot.set_my_commands(en)
         await bot.set_my_commands(am, language_code="am")

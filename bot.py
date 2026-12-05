@@ -258,6 +258,7 @@ APPLICATION_HEADERS = [
 SETTINGS_HEADERS = ["Key", "Value", "Description"]
 PARTNER_TAB = "Referral_Partners"      # was "Volunteers" (renamed automatically at startup)
 LEGACY_PARTNER_TAB = "Volunteers"
+PARTNER_RESERVED_UP_TO = 5   # posters V1-V5 exist, so new sign-ups start at V6
 PARTNER_HEADERS = ["Code", "Name", "Phone", "Status", "Notes"]
 REFERRAL_HEADERS = ["Timestamp", "Telegram ID", "Username", "Code"]
 
@@ -2506,7 +2507,7 @@ def _partner_tid(d: dict) -> str:
 def partner_signup(tid, username, name, phone) -> dict:
     with _SHEET_WRITE_LOCK:
         rows = read_rows(PARTNER_TAB)
-        top = 0
+        top = PARTNER_RESERVED_UP_TO   # V1..V5 are already printed on posters: never hand them out
         for _, d in rows:
             same_phone = normalize_phone(d.get("Phone") or "") == phone
             if _partner_tid(d) == str(tid) or same_phone:
